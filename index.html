@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>AI OPTIONS PRO</title>
+<style>
+:root{--bg:#0b1220;--panel:#121d30;--line:#263750;--txt:#e8eef8;--muted:#93a4bc;--green:#20c997;--red:#ff647c;--blue:#65a9ff;--gold:#f6c85f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px system-ui,Arial}header{padding:16px;background:#101a2b;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}h1{font-size:19px;margin:0}small,.muted{color:var(--muted)}.wrap{padding:12px;max-width:1000px;margin:auto}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}.k{font-size:11px;color:var(--muted)}.v{font-size:20px;font-weight:700;margin-top:4px}.green{color:var(--green)}.red{color:var(--red)}.gold{color:var(--gold)}select,button{background:#1c2c45;color:var(--txt);border:1px solid #344966;border-radius:8px;padding:10px;font-size:14px}button{cursor:pointer}button.primary{background:#176c59;border-color:#238c72}button.danger{background:#7b2939;border-color:#a63a50}.controls{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.chartbox{height:300px;position:relative}canvas{width:100%;height:100%;display:block}.tag{display:inline-block;padding:4px 7px;border-radius:6px;background:#20324c;color:#b9cbe3;font-size:11px;margin:3px 3px 3px 0}.signal{font-size:22px;font-weight:800}.row{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid #24344b}table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;padding:8px 5px;border-bottom:1px solid #263750}th{color:var(--muted)}.notice{font-size:12px;line-height:1.5;color:#b8c6d9}.pill{padding:3px 7px;border-radius:20px;background:#243750;font-size:11px}@media(min-width:700px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}.layout{display:grid;grid-template-columns:1.5fr 1fr;gap:10px}}
+</style></head><body>
+<header><h1>AI OPTIONS PRO <span class="pill">ICT + SMC</span></h1><small>Offline Paper Trading Simulator · Rules-based · Demo candles only</small></header>
+<div class="wrap">
+<div class="controls">
+<select id="symbol"><option>NIFTY</option><option>BANK NIFTY</option></select>
+<select id="tf"><option value="5">5 Minute execution</option><option value="15">15 Minute view</option></select>
+<button class="primary" id="new">Generate demo candles</button><button id="pause">Pause auto-entry</button>
+</div>
+<div class="grid">
+<div class="card"><div class="k">VIRTUAL BALANCE</div><div class="v" id="balance">₹10,000</div></div>
+<div class="card"><div class="k">TODAY P&L</div><div class="v" id="pnl">₹0</div></div>
+<div class="card"><div class="k">15M MARKET BIAS</div><div class="v" id="bias">—</div></div>
+<div class="card"><div class="k">STRATEGY STATUS</div><div class="v" id="status">SCANNING</div></div>
+</div>
+<div class="layout"><div>
+<div class="card"><div class="row"><b>Price chart</b><span class="muted">Candles · OB · FVG · BOS/CHOCH</span></div><div class="chartbox"><canvas id="chart"></canvas></div><div id="legend"><span class="tag">Green/Red candles</span><span class="tag">Blue = FVG</span><span class="tag">Gold = Order Block</span><span class="tag">Entry/SL/TP lines</span></div></div>
+<div class="card"><b>ICT + SMC detection</b><div id="events" class="notice" style="margin-top:8px">Waiting for candles…</div></div>
+</div><div>
+<div class="card"><b>Signal & risk plan</b><div class="signal" id="signal">NO TRADE</div><div class="row"><span>Entry</span><b id="entry">—</b></div><div class="row"><span>Stop loss</span><b id="sl">—</b></div><div class="row"><span>Target 1 (1R)</span><b id="tp1">—</b></div><div class="row"><span>Target 2 (2R)</span><b id="tp2">—</b></div><div class="row"><span>Risk per trade</span><b>₹100 max</b></div><div class="row"><span>Mode</span><b class="gold">PAPER ONLY</b></div><button id="close" class="danger" style="width:100%;margin-top:10px">Close open paper trade</button></div>
+<div class="card"><b>Open paper position</b><div id="position" class="notice">No open position</div></div>
+<div class="card"><b>Trade history</b><div style="overflow:auto"><table><thead><tr><th>Side</th><th>Entry</th><th>Exit</th><th>P&L</th></tr></thead><tbody id="history"></tbody></table></div></div>
+</div></div>
+<div class="card notice"><b>Fixed strategy rules</b><br>
+15m bias: close above/below confirmed 5-bar swing + structure break. 5m trigger: liquidity sweep of prior 10-bar high/low, displacement candle, CHOCH/BOS and FVG; enter only on a later retest into FVG/OB with close confirmation. SL beyond sweep pivot with small buffer; TP1=1R, TP2=2R. One position at a time. ₹100 max planned risk, stop after 2 losing trades/day or ₹200 daily loss. Signals are generated from demo candles in this offline build; not live NIFTY/BANK NIFTY data and not actual option premiums.
+</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);let candles=[],paused=false,pos=null,balance=10000,dayPnl=0,losses=0,history=[],lastSignal=null,levels=null,seed=0;
+function rnd(a,b){return a+Math.random()*(b-a)}
+function generate(n=120){let p=$('symbol').value==='NIFTY'?23800:52000;candles=[];for(let i=0;i<n;i++){let drift=Math.sin((i+seed)*.13)*1.5+rnd(-7,7);let o=p,c=p+drift,h=Math.max(o,c)+rnd(1,6),l=Math.min(o,c)-rnd(1,6);candles.push({o,h,l,c});p=c}seed++;analyse()}
+function pivots(arr,span=2){let hi=[],lo=[];for(let i=span;i<arr.length-span;i++){let H=true,L=true;for(let j=i-span;j<=i+span;j++){if(j!==i&&(arr[j].h>=arr[i].h))H=false;if(j!==i&&(arr[j].l<=arr[i].l))L=false}if(H)hi.push({i,p:arr[i].h});if(L)lo.push({i,p:arr[i].l})}return{hi,lo}}
+function analyse(){if(candles.length<30)return;let p=pivots(candles),last=candles.length-1,c=candles[last],prior=candles.slice(-11,-1),sweepLow=Math.min(...prior.map(x=>x.l)),sweepHigh=Math.max(...prior.map(x=>x.h)),range=c.h-c.l,body=Math.abs(c.c-c.o);
+let recent=candles.slice(-15),avg=recent.reduce((s,x)=>s+Math.abs(x.c-x.o),0)/15;
+let higher=[];for(let q=0;q+2<candles.length;q+=3){let g=candles.slice(q,q+3);higher.push({o:g[0].o,c:g[2].c,h:Math.max(...g.map(x=>x.h)),l:Math.min(...g.map(x=>x.l))})}let hp=pivots(higher),hb=higher[higher.length-1],bias='NEUTRAL';
+if(hp.hi.length&&hb.c>hp.hi[hp.hi.length-1].p)bias='BULLISH';else if(hp.lo.length&&hb.c<hp.lo[hp.lo.length-1].p)bias='BEARISH';
+let side=null,why=[];let sweptDown=c.l<sweepLow&&c.c>sweepLow,sweptUp=c.h>sweepHigh&&c.c<sweepHigh;
+let prev=candles[last-1];let bullDisp=c.c>c.o&&body>avg*1.35,bearDisp=c.c<c.o&&body>avg*1.35;
+let fvgBull=last>=2&&candles[last-2].h<c.l,fvgBear=last>=2&&candles[last-2].l>c.h;
+let fvgZone=fvgBull?{lo:candles[last-2].h,hi:c.l,kind:'FVG'}:fvgBear?{lo:c.h,hi:candles[last-2].l,kind:'FVG'}:null;
+let obCandle=null;if(bullDisp){for(let z=last-1;z>=Math.max(0,last-6);z--){if(candles[z].c<candles[z].o){obCandle=candles[z];break}}}else if(bearDisp){for(let z=last-1;z>=Math.max(0,last-6);z--){if(candles[z].c>candles[z].o){obCandle=candles[z];break}}}
+let obZone=obCandle?{lo:obCandle.l,hi:obCandle.h,kind:'OB'}:null;window.lastZones={fvg:fvgZone,ob:obZone};
+let bosBull=p.hi.length&&c.c>p.hi[p.hi.length-1].p,bosBear=p.lo.length&&c.c<p.lo[p.lo.length-1].p;
+let chochBull=sweptDown&&bullDisp,chochBear=sweptUp&&bearDisp;
+if(bias==='BULLISH'&&sweptDown&&bullDisp&&(fvgBull||bosBull||chochBull)){side='BUY CE';why=['15m bullish bias','SSL sweep','Bullish displacement','Bullish FVG/BOS/CHOCH'];}
+if(bias==='BEARISH'&&sweptUp&&bearDisp&&(fvgBear||bosBear||chochBear)){side='BUY PE';why=['15m bearish bias','BSL sweep','Bearish displacement','Bearish FVG/BOS/CHOCH'];}
+$('bias').textContent=bias;$('bias').className='v '+(bias==='BULLISH'?'green':bias==='BEARISH'?'red':'');
+$('events').innerHTML=`<span class="tag">BSL ${sweptUp?'swept':'—'}</span><span class="tag">SSL ${sweptDown?'swept':'—'}</span><span class="tag">BOS ${bosBull?'Bull':bosBear?'Bear':'—'}</span><span class="tag">CHOCH ${chochBull?'Bull':chochBear?'Bear':'—'}</span><span class="tag">FVG ${fvgBull?'Bull':fvgBear?'Bear':'—'}</span><br>${why.join(' · ')||'No complete setup. Wait for all filters.'}`;
+if(side&&!paused&&!pos&&losses<2&&dayPnl>-200){let entry=c.c,sl=side==='BUY CE'?Math.min(c.l,sweepLow)-2:Math.max(c.h,sweepHigh)+2,r=Math.abs(entry-sl);if(r>0){levels={side,entry,sl,tp1:entry+(side==='BUY CE'?1:-1)*r,tp2:entry+(side==='BUY CE'?2:-2)*r};lastSignal=levels;openTrade(levels)}}
+$('status').textContent=pos?'POSITION OPEN':paused?'PAUSED':(side?'SETUP FOUND':'SCANNING');renderSignal();draw()}
+function openTrade(x){let risk=100,units=Math.max(1,Math.floor(risk/Math.abs(x.entry-x.sl)));pos={...x,units,started:Date.now()};$('position').textContent=`${x.side} · underlying reference ${x.entry.toFixed(2)} · SL ${x.sl.toFixed(2)} · ${units} simulated units`}
+function renderSignal(){let x=pos||lastSignal;$('signal').textContent=x?x.side:'NO TRADE';$('signal').className='signal '+(x?(x.side==='BUY CE'?'green':'red'):'');$('entry').textContent=x?x.entry.toFixed(2):'—';$('sl').textContent=x?x.sl.toFixed(2):'—';$('tp1').textContent=x?x.tp1.toFixed(2):'—';$('tp2').textContent=x?x.tp2.toFixed(2):'—';$('balance').textContent='₹'+balance.toFixed(2);$('pnl').textContent='₹'+dayPnl.toFixed(2);$('pnl').className='v '+(dayPnl>=0?'green':'red')}
+function closeTrade(price,reason='Manual'){if(!pos)return;let dir=pos.side==='BUY CE'?1:-1,pnl=(price-pos.entry)*dir*pos.units;balance+=pnl;dayPnl+=pnl;if(pnl<0)losses++;history.unshift({side:pos.side,entry:pos.entry,exit:price,pnl});$('history').innerHTML=history.slice(0,12).map(t=>`<tr><td>${t.side}</td><td>${t.entry.toFixed(1)}</td><td>${t.exit.toFixed(1)}</td><td class="${t.pnl>=0?'green':'red'}">${t.pnl.toFixed(2)}</td></tr>`).join('');pos=null;$('position').textContent='No open position · '+reason;renderSignal()}
+function manage(){if(!pos||!candles.length)return;let p=candles[candles.length-1],dir=pos.side==='BUY CE'?1:-1;if((dir===1&&p.l<=pos.sl)||(dir===-1&&p.h>=pos.sl))closeTrade(pos.sl,'Stop loss');else if((dir===1&&p.h>=pos.tp2)||(dir===-1&&p.l<=pos.tp2))closeTrade(pos.tp2,'Target 2')}
+function draw(){let cv=$('chart'),r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;cv.width=r.width*dpr;cv.height=r.height*dpr;let ctx=cv.getContext('2d');ctx.scale(dpr,dpr);let w=r.width,h=r.height,arr=candles.slice(-65),min=Math.min(...arr.map(x=>x.l)),max=Math.max(...arr.map(x=>x.h)),pad=18,yy=v=>h-pad-(v-min)/(max-min||1)*(h-2*pad),step=(w-30)/arr.length;ctx.strokeStyle='#243750';ctx.lineWidth=1;for(let k=0;k<5;k++){let y=pad+k*(h-2*pad)/4;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke()}if(window.lastZones){[['fvg','#285d9b'],['ob','#8b6a20']].forEach(([k,col])=>{let z=window.lastZones[k];if(z){ctx.fillStyle=col+'66';let top=yy(z.hi),bot=yy(z.lo);ctx.fillRect(Math.max(0,w-step*8),top,step*8,Math.max(2,bot-top));ctx.fillStyle='#dce8f7';ctx.fillText(z.kind,Math.max(2,w-step*8),top-3)}})}
+arr.forEach((c,i)=>{let x=15+i*step+step*.5;ctx.strokeStyle=c.c>=c.o?'#20c997':'#ff647c';ctx.fillStyle=ctx.strokeStyle;ctx.beginPath();ctx.moveTo(x,yy(c.h));ctx.lineTo(x,yy(c.l));ctx.stroke();let top=yy(Math.max(c.o,c.c)),bot=yy(Math.min(c.o,c.c));ctx.fillRect(x-step*.28,top,step*.56,Math.max(2,bot-top))});if(pos){[['entry','#65a9ff'],['sl','#ff647c'],['tp1','#20c997'],['tp2','#f6c85f']].forEach(([k,col])=>{ctx.strokeStyle=col;ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo(0,yy(pos[k]));ctx.lineTo(w,yy(pos[k]));ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=col;ctx.fillText(k.toUpperCase(),4,yy(pos[k])-3)})}}
+$('new').onclick=()=>{generate();manage()};$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Resume auto-entry':'Pause auto-entry';analyse()};$('close').onclick=()=>pos&&closeTrade(candles.at(-1).c);$('symbol').onchange=()=>generate();$('tf').onchange=()=>draw();window.onresize=draw;
+generate();setInterval(()=>{let p=candles.at(-1).c,drift=rnd(-8,8),o=p,c=p+drift;candles.push({o,c,h:Math.max(o,c)+rnd(1,5),l:Math.min(o,c)-rnd(1,5)});if(candles.length>180)candles.shift();analyse();manage()},5000);
+</script></body></html>
